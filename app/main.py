@@ -3,6 +3,8 @@ import os
 import sys
 import json
 from openai import OpenAI
+import subprocess as sp
+
 
 
 
@@ -11,6 +13,8 @@ BASE_URL = os.getenv("OPENROUTER_BASE_URL", default="https://openrouter.ai/api/v
 
 
 def main():
+    MAX_ITERATIONS = 20
+    itr = 0
     p = argparse.ArgumentParser()
     p.add_argument("-p", required=True)
     args = p.parse_args()
@@ -58,89 +62,117 @@ def main():
                 }
                 }
             }
+        },
+        {
+            "type": "function",
+            "function": {
+                "name": "Bash",
+                "description": "Execute a shell command",
+                "parameters": {
+                "type": "object",
+                "required": ["command"],
+                "properties": {
+                    "command": {
+                    "type": "string",
+                    "description": "The command to execute"
+                    }
+                }
+                }
+            }
         }
     ]
     
     messages_array = [{"role": "user", "content": args.p}]
 
-    while True:
-        tool_req = True
+    while itr < MAX_ITERATIONS:
         chat = client.chat.completions.create(
             model="anthropic/claude-haiku-4.5",
             messages = messages_array,
-            tools=tools_array if tool_req else []
+            tools=tools_array
         )
 
         if not chat.choices or len(chat.choices) == 0:
             raise RuntimeError("no choices in response")
 
-        # You can use print statements as follows for debugging, they'll be visible when running tests.
+    
         print("Logs from your program will appear here!", file=sys.stderr)
 
         messages_array.append(chat.choices[0].message)
+
         tools_call = chat.choices[0].message.tool_calls
+
         if tools_call is None:
             print(messages_array[-1].content)
             return 0
         else:
             tools_call_obj = chat.choices[0].message.tool_calls[0]
-            content,flag = call_them_tools(tools_call_obj.function.name, tools_call_obj.function.arguments)
-            tool_call_result = {}
-            if flag == 0:
-                tool_call_result = {
-                    "role":"tool",
-                    "tool_call_id":tools_call_obj.id,
-                    "content":content
-                }
+            result = call_them_tools(tools_call_obj.function.name, tools_call_obj.function.arguments)
+        
+            tool_call_result = {
+                "role":"tool",
+                "tool_call_id":tools_call_obj.id,
+                "content":result
+            }
                
-            elif flag == 1:
-                tool_call_result = {
-                    "role":"tool",
-                    "tool_call_id":tools_call_obj.id,
-                    "content":"File Not Found"
-                }
-            else:
-                tool_call_result = {
-                    "role":"tool",
-                    "tool_call_id":tools_call_obj.id,
-                    "content":"An unkown error occured"
-                }
             messages_array.append(tool_call_result)
+        itr+=1
 
-def call_them_tools(name, args):
-    file_name = name.lower()
+
+
+def call_them_tools(name, arguments):
+    tool_name = name.lower()
+    args = json.loads(arguments)
     
-    if(file_name == 'read'):
-       file_path = json.loads(args)['file_path']
+    
+    if(tool_name == 'read'):
+       file_path = args['file_path']
+
        return read_file(file_path)
-    if(file_name == 'write'):
-        file_path = json.loads(args)['file_path']
-        content = json.loads(args)['content']
+    
+    if(tool_name == 'write'):
+        file_path = args['file_path']
+        content = args['content']
+
         return write_file(file_path,content)
+    
+    if(tool_name == 'bash'):
+        command = args['command']
+
+        return exec_bash(command)
+    return f"Unknown Tool: {tool_name}"
 
 
 def read_file(file_path):
     try:
         with open(file_path,'r',encoding='utf-8') as file:
             content = file.read()
-            flag = 0
     except FileNotFoundError:
-        flag = 1
+        content = "File Not Found"
     except Exception:
-        flag = -1
+        content = "Some error occured"
 
-    return(content,flag)
+    return content
+
 
 def write_file(file_path, content):
     try:
-        with open(file_path, 'w', encoding='utf-8') as file:
+        with open(file_path, 'w' , encoding='utf-8') as file:
             file.write(content)
-            flag = 0
-
+            content = "File written Successfully"
     except Exception:
-        flag = -1
-    
-    return (content, flag)
+        content = "Some error occured"
+
+    return content
+
+
+def exec_bash(command):
+    try:
+        result = sp.run(command,capture_output=True, shell=True, text=True)
+        content = result.stdout or result.stderr
+    except Exception as e:
+        content = f"Command Failed: {e}"
+
+    return content
 
 
 
