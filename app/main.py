@@ -21,6 +21,7 @@ def main():
     client = OpenAI(api_key=API_KEY, base_url=BASE_URL)
 
     tools_array = [{
+
             "type": "function",
             "function":{
                 "name":"Read",
@@ -36,7 +37,29 @@ def main():
                     "required":["file_path"]
                 }
             }
-        },]
+        },
+        {
+            "type": "function",
+            "function": {
+                "name": "Write",
+                "description": "Write content to a file",
+                "parameters": {
+                "type": "object",
+                "required": ["file_path", "content"],
+                "properties": {
+                    "file_path": {
+                    "type": "string",
+                    "description": "The path of the file to write to"
+                    },
+                    "content": {
+                    "type": "string",
+                    "description": "The content to write to the file"
+                    }
+                }
+                }
+            }
+        }
+    ]
     
     messages_array = [{"role": "user", "content": args.p}]
 
@@ -85,16 +108,18 @@ def main():
             messages_array.append(tool_call_result)
 
 def call_them_tools(name, args):
-    fname = name.lower()
-    argument = json.loads(args)['file_path']
-    if(fname == 'read'):
-       return read_file(argument)
+    file_name = name.lower()
+    
+    if(file_name == 'read'):
+       file_path = json.loads(args)['file_path']
+       return read_file(file_path)
+    if(file_name == 'write'):
+        file_path = json.loads(args)['file_path']
+        content = json.loads(args)['content']
+        return write_file(file_path,content)
 
 
-def read_file(arg):
-    file_path = arg
-    content = ""
-    flag = -1
+def read_file(file_path):
     try:
         with open(file_path,'r',encoding='utf-8') as file:
             content = file.read()
@@ -102,9 +127,21 @@ def read_file(arg):
     except FileNotFoundError:
         flag = 1
     except Exception:
-        pass
+        flag = -1
 
     return(content,flag)
+
+def write_file(file_path, content):
+    try:
+        with open(file_path, 'w', encoding='utf-8') as file:
+            file.write(content)
+            flag = 0
+
+    except Exception:
+        flag = -1
+    
+    return (content, flag)
+
 
 
 
